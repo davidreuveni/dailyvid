@@ -28,6 +28,7 @@ class DailyVideoConfig:
     uncut_recipients: list[str]
     full_video_recipients: list[str]
     post_to_status: bool
+    use_forward: bool
     video_dir: str
     caption: str
     temp_dir: str
@@ -45,6 +46,7 @@ def load_config(argv: list[str]) -> DailyVideoConfig:
     uncut_recipients = csv_env("UNCUT_RECIPIENTS")
     full_video_recipients = csv_env("FULL_VIDEO_RECIPIENTS")
     post_to_status = bool_env("POST_TO_STATUS", default=False)
+    use_forward = bool_env("WHATSAPP_USE_FORWARD", default=False)
     caption = os.getenv("CAPTION", "").replace("\\n", "\n")
 
     test = False
@@ -80,6 +82,7 @@ def load_config(argv: list[str]) -> DailyVideoConfig:
         uncut_recipients=uncut_recipients,
         full_video_recipients=full_video_recipients,
         post_to_status=post_to_status,
+        use_forward=use_forward,
         video_dir=os.getenv("VIDEO_DIR", ""),
         caption=caption,
         temp_dir=make_temp_dir(),

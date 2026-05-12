@@ -140,6 +140,7 @@ WHATSAPP_RECIPIENTS_TEST=
 UNCUT_RECIPIENTS=
 FULL_VIDEO_RECIPIENTS=
 POST_TO_STATUS=false
+WHATSAPP_USE_FORWARD=false
 ```
 
 Recipient values are comma-separated WhatsApp IDs.
@@ -149,6 +150,7 @@ Recipient values are comma-separated WhatsApp IDs.
 - `UNCUT_RECIPIENTS`: receive the original full video when normal recipients receive split parts.
 - `FULL_VIDEO_RECIPIENTS`: receive the full video and are excluded from split-part delivery.
 - `POST_TO_STATUS=true`: adds `status@broadcast` to the normal targets.
+- `WHATSAPP_USE_FORWARD=true`: for each identical file+caption delivery group, send to the first chat and forward that message to the remaining chats. `status@broadcast` is still sent directly.
 
 When a video does not need splitting, `FULL_VIDEO_RECIPIENTS` are included with normal targets and `UNCUT_RECIPIENTS` are not used.
 

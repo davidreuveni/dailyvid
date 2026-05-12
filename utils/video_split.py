@@ -6,20 +6,25 @@ import time
 from pathlib import Path
 
 SPLIT_TOLERANCE_SECONDS = 0.5
+DEFAULT_MAX_DIRECT_SEND_MB = 10
 TRUE_VALUES = ("1", "true", "yes", "on")
 
 
 def split_video_if_needed(video_path: Path, max_seconds: int, temp_dir: str) -> list[Path]:
     duration = get_video_duration_seconds(video_path)
     source_size = get_video_size(video_path)
+    max_direct_send_bytes = get_max_direct_send_bytes()
 
     if duration <= max_seconds:
-        logging.info(
-            "Video fits in one part | duration=%.2fs | size=%s | no split needed",
-            duration,
-            format_bytes(source_size),
-        )
-        return [video_path]
+        if source_size <= max_direct_send_bytes:
+            logging.info(
+                "Video fits in one part and is small enough | duration=%.2fs | size=%s | no split needed",
+                duration,
+                format_bytes(source_size),
+            )
+            return [video_path]
+
+        return reencode_single_video(video_path, duration, max_seconds, temp_dir, source_size, max_direct_send_bytes)
 
     out_dir = Path(temp_dir) / f"split_{video_path.stem}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -40,6 +45,61 @@ def split_video_if_needed(video_path: Path, max_seconds: int, temp_dir: str) -> 
 
 def allow_fast_cut() -> bool:
     return os.getenv("ALLOW_FAST_CUT", "").strip().lower() in TRUE_VALUES
+
+
+def get_max_direct_send_bytes() -> int:
+    raw = os.getenv("MAX_MB", str(DEFAULT_MAX_DIRECT_SEND_MB)).strip()
+    try:
+        max_mb = int(raw)
+    except ValueError as e:
+        raise ValueError(f"MAX_MB must be a whole number of megabytes, got {raw!r}") from e
+
+    if max_mb <= 0:
+        raise ValueError(f"MAX_MB must be greater than 0, got {max_mb}")
+
+    return max_mb * 1024 * 1024
+
+
+def reencode_single_video(
+    video_path: Path,
+    duration: float,
+    max_seconds: int,
+    temp_dir: str,
+    source_size: int,
+    max_direct_send_bytes: int,
+) -> list[Path]:
+    out_dir = Path(temp_dir) / f"reencode_{video_path.stem}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / f"{video_path.stem}_reencoded.mp4"
+
+    logging.info(
+        "Video fits in one part but is over direct-send size; re-encoding | duration=%.2fs | size=%s | limit=%s",
+        duration,
+        format_bytes(source_size),
+        format_bytes(max_direct_send_bytes),
+    )
+
+    started = time.perf_counter()
+    elapsed = _run_command("ffmpeg", _reencode_cmd(video_path, out_file, 0, duration), out_file)
+    actual = get_video_duration_seconds(out_file)
+    output_size = get_video_size(out_file)
+
+    if actual > max_seconds + SPLIT_TOLERANCE_SECONDS:
+        raise RuntimeError(
+            f"Re-encoded video exceeds max duration: {out_file.name} is {actual:.2f}s "
+            f"(limit {max_seconds}s)"
+        )
+
+    logging.info(
+        "Re-encode complete | elapsed=%.2fs | speed=%.2fx | size_difference=%s | output=%s | duration=%.2fs | size=%s",
+        time.perf_counter() - started,
+        actual / elapsed if elapsed > 0 else 0.0,
+        format_signed_bytes(output_size - source_size),
+        out_file.name,
+        actual,
+        format_bytes(output_size),
+    )
+    return [out_file]
 
 
 def _split_with_mode(
