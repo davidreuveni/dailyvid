@@ -103,13 +103,13 @@ python3 send.py test
 Force selection of a video that needs splitting:
 
 ```bash
-python3 send.py ffmpgtest
+python3 send.py ffmpegtest
 ```
 
 Motzei Shabbat caption mode:
 
 ```bash
-python3 send.py shabat
+python3 send.py shabbat
 ```
 
 Ad/caption preview mode:
@@ -145,7 +145,7 @@ POST_TO_STATUS=false
 Recipient values are comma-separated WhatsApp IDs.
 
 - `WHATSAPP_RECIPIENTS`: normal production targets.
-- `WHATSAPP_RECIPIENTS_TEST`: targets used by `test` and `ffmpgtest`.
+- `WHATSAPP_RECIPIENTS_TEST`: targets used by `test` and `ffmpegtest`.
 - `UNCUT_RECIPIENTS`: receive the original full video when normal recipients receive split parts.
 - `FULL_VIDEO_RECIPIENTS`: receive the full video and are excluded from split-part delivery.
 - `POST_TO_STATUS=true`: adds `status@broadcast` to the normal targets.
@@ -195,10 +195,10 @@ It prefers videos not listed in the recent history file. In normal mode, the cho
 ### Override Videos
 
 ```env
-OVERIDE_VIDEO_FILE=${DATA_DIR}/overide_video.txt
+OVERRIDE_VIDEO_FILE=${DATA_DIR}/override_video.txt
 ```
 
-The spelling is currently `OVERIDE_VIDEO_FILE` because that is what the code reads.
+The legacy `OVERIDE_VIDEO_FILE` name is still accepted for existing installations.
 
 The override file can contain either an absolute video path:
 
@@ -251,7 +251,7 @@ MOTZEI_STATE_FILE=${DATA_DIR}/.last_run_motzei.json
 `motzei.py` fetches today’s havdalah time from Hebcal, waits until one hour after tzeit, then runs:
 
 ```bash
-python3 send.py shabat
+python3 send.py shabbat
 ```
 
 It records the date in `MOTZEI_STATE_FILE` so it only runs once per day.
@@ -261,7 +261,7 @@ It records the date in `MOTZEI_STATE_FILE` so it only runs once per day.
 Create the log directory before adding cron entries:
 
 ```bash
-mkdir -p /home/jelly/bots/dailyvid/log
+mkdir -p /path/to/dailyvid/log
 ```
 
 Edit your crontab:
@@ -273,8 +273,10 @@ crontab -e
 Add:
 
 ```cron
-0 7 * * 0-5 /usr/bin/python3 /home/jelly/bots/dailyvid/send.py >> /home/jelly/bots/dailyvid/log/daily-video.log 2>&1
-*/15 18-22 * * 6 /usr/bin/python3 /home/jelly/bots/dailyvid/motzei.py >> /home/jelly/bots/dailyvid/log/daily-video.log 2>&1
+DAILYVID_DIR=/path/to/dailyvid
+
+0 7 * * 0-5 cd "$DAILYVID_DIR" && /usr/bin/env python3 send.py >> "$DAILYVID_DIR/log/daily-video.log" 2>&1
+*/15 18-22 * * 6 cd "$DAILYVID_DIR" && /usr/bin/env python3 motzei.py >> "$DAILYVID_DIR/log/daily-video.log" 2>&1
 ```
 
 This schedule does two things:
@@ -342,3 +344,4 @@ Check:
 - `.env.example` should stay sanitized.
 - State files and override files belong under `DATA_DIR`.
 - Test modes are intentionally non-destructive for video history and override consumption.
+- This project was developed with assistance from a large language model.

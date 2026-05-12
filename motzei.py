@@ -85,9 +85,9 @@ def main() -> None:
 
     if now >= target_dt and not already_ran_today(state, today):
         logging.info("")
-        logging.info("an hour after tset shabat has passed")
+        logging.info("One hour after tzeit Shabbat has passed")
         target_script = require_path("MOTZEI_TARGET_SCRIPT", TARGET_SCRIPT)
-        subprocess.run([sys.executable, str(target_script), "shabat"], check=True)
+        subprocess.run([sys.executable, str(target_script), "shabbat"], check=True)
 
         state["last_run_date"] = today
         state["havdalah"] = havdalah_dt.strftime("%Y-%m-%d %H:%M")

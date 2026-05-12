@@ -12,7 +12,7 @@ load_dailyvid_env()
 
 VIDEO_DIR = os.getenv("VIDEO_DIR", "")
 STATE_FILE = os.getenv("STATE_FILE", "")
-OVERIDE_VIDEO_FILE = os.getenv("OVERIDE_VIDEO_FILE", "")
+OVERRIDE_VIDEO_FILE = os.getenv("OVERRIDE_VIDEO_FILE", os.getenv("OVERIDE_VIDEO_FILE", ""))
 MAX_SEGMENT_SECONDS = int(os.getenv("MAX_SEGMENT_SECONDS", "90"))
 MAX_SEGMENTS = int(os.getenv("MAX_SEGMENTS", "4"))
 LAST_VIDEOS_COUNT = int(os.getenv("LAST_VIDEOS_COUNT", "5"))
@@ -187,7 +187,7 @@ def choose_random_video(
     history_count: int,
     max_allowed_duration: int,
     test_mode: bool,
-    ffmpg_test_mode: bool
+    ffmpeg_test_mode: bool
 ) -> Path:
     history = load_video_history(state_file)
     recent = set(history[-history_count:]) if history_count > 0 else set()
@@ -211,9 +211,9 @@ def choose_random_video(
                         max_allowed_duration,
                     )
                     continue
-                if ffmpg_test_mode and duration <= MAX_SEGMENT_SECONDS:
+                if ffmpeg_test_mode and duration <= MAX_SEGMENT_SECONDS:
                     logging.debug(
-                        "Skipping %s because ffmpg_test mode requires a split candidate (duration %.2fs <= %ss)",
+                        "Skipping %s because ffmpeg_test mode requires a split candidate (duration %.2fs <= %ss)",
                         video,
                         duration,
                         MAX_SEGMENT_SECONDS,
@@ -233,17 +233,17 @@ def choose_random_video(
 
     raise RuntimeError("No valid video found")
 
-def get_video(test_mode: bool, ffmpg_test_mode: bool) -> Path:
+def get_video(test_mode: bool, ffmpeg_test_mode: bool) -> Path:
     if not STATE_FILE:
         raise RuntimeError("STATE_FILE is not set")
 
-    override_video = choose_override_video(OVERIDE_VIDEO_FILE, STATE_FILE, LAST_VIDEOS_COUNT, test_mode)
+    override_video = choose_override_video(OVERRIDE_VIDEO_FILE, STATE_FILE, LAST_VIDEOS_COUNT, test_mode)
     if override_video is not None:
         return override_video
 
     videos = list_videos(VIDEO_DIR)
     max_allowed_duration = MAX_SEGMENT_SECONDS * MAX_SEGMENTS
-    return choose_random_video(videos, STATE_FILE, LAST_VIDEOS_COUNT, max_allowed_duration, test_mode, ffmpg_test_mode)
+    return choose_random_video(videos, STATE_FILE, LAST_VIDEOS_COUNT, max_allowed_duration, test_mode, ffmpeg_test_mode)
 
 if __name__ == "__main__":
     get_video(True, False)

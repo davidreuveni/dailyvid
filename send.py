@@ -62,14 +62,14 @@ def load_config(argv: list[str]) -> DailyVideoConfig:
         ad_test_mode = True
         test = True
 
-    if "ffmpgtest" in args:
+    if "ffmpegtest" in args or "ffmpgtest" in args:
         ffmpeg_test = True
         test = True
         recipients = test_recipients
         full_video_recipients = []
         post_to_status = False
 
-    if "shabat" in args:
+    if "shabbat" in args or "shabat" in args:
         caption = os.getenv("CAPTION_MO", "").replace("\\n", "\n")
 
     return DailyVideoConfig(
