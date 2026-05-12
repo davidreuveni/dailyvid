@@ -192,7 +192,7 @@ def _log_summary(
         total_failed,
         elapsed,
     )
-    logging.info("Recipient results | %s", recipient_summary)
+    logging.debug("Recipient results | %s", recipient_summary)
 
     for target, result in results.items():
         if result["errors"]:

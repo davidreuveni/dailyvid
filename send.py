@@ -7,6 +7,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+import time
 
 from utils.env import load_dailyvid_env
 from utils.getvideo import get_video
@@ -156,7 +157,8 @@ def main() -> None:
     config = load_config(sys.argv[1:])
 
     setup_logging()
-    logging.info(" ")
+    print(" ")
+    start_time = time.time()
 
     try:
         check_zman_melacha()
@@ -178,6 +180,7 @@ def main() -> None:
         targets, uncut_targets = build_delivery_groups(config, len(parts))
 
         send_all(config, chosen_video, parts, targets, uncut_targets, video_title, base_caption)
+        logging.info("Operation completed in: %.2fs ",(time.time() - start_time))
     finally:
         shutil.rmtree(config.temp_dir, ignore_errors=True)
 
