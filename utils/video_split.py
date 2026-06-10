@@ -16,15 +16,11 @@ def split_video_if_needed(video_path: Path, max_seconds: int, temp_dir: str) -> 
     max_direct_send_bytes = get_max_direct_send_bytes()
 
     if duration <= max_seconds:
-        if source_size <= max_direct_send_bytes:
-            logging.info(
-                "Video fits in one part and is small enough | duration=%.2fs | size=%s | no split needed",
-                duration,
-                format_bytes(source_size),
-            )
-            return [video_path]
-
-        return reencode_single_video(video_path, duration, max_seconds, temp_dir, source_size, max_direct_send_bytes)
+        logging.info(
+            "Video fits in one part | size=%s | no split needed",
+            format_bytes(source_size),
+        )
+        return [video_path]
 
     out_dir = Path(temp_dir) / f"split_{video_path.stem}"
     out_dir.mkdir(parents=True, exist_ok=True)

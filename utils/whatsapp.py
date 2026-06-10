@@ -190,7 +190,7 @@ def _send_jobs_with_forward(
     any_success = False
     groups = _group_forward_jobs(jobs)
     direct_count, forward_count = _forward_plan_counts(groups, config.ad_test_mode)
-    logging.info(
+    logging.debug(
         "Forward delivery plan | groups=%d | direct_sends=%d | forwards=%d",
         len(groups),
         direct_count,
@@ -231,17 +231,49 @@ def _send_jobs_with_forward(
             continue
 
         for job in forward_jobs[1:]:
-            try:
-                logging.debug("Forwarding to %s | source_message_id=%s | %s", job.target, message_id, job.label)
-                forward_message(config, job.target, message_id, device_id)
-                results[job.target]["success"] += 1
-                any_success = True
-            except requests.exceptions.RequestException as e:
-                _record_failure(results, job, e)
-                logging.error("Failed forwarding to %s | %s | %s", job.target, job.label, e)
-                logging.debug("Forward failure details for %s | %s", job.target, job.label, exc_info=True)
+            any_success = _forward_or_fallback_send(config, results, job, message_id, device_id) or any_success
 
     return any_success
+
+
+def _forward_or_fallback_send(
+    config,
+    results: dict[str, dict[str, object]],
+    job: DeliveryJob,
+    message_id: str,
+    device_id: str | None,
+) -> bool:
+    try:
+        logging.debug("Forwarding to %s | source_message_id=%s | %s", job.target, message_id, job.label)
+        forward_message(config, job.target, message_id, device_id)
+        results[job.target]["success"] += 1
+        return True
+    except requests.exceptions.RequestException as first_error:
+        logging.warning(
+            "Forward failed; retrying in 10s | target=%s | %s | %s",
+            job.target,
+            job.label,
+            first_error,
+        )
+        logging.debug("Forward failure details for %s | %s", job.target, job.label, exc_info=True)
+
+    time.sleep(10)
+
+    try:
+        logging.debug("Retrying forward to %s | source_message_id=%s | %s", job.target, message_id, job.label)
+        forward_message(config, job.target, message_id, device_id)
+        results[job.target]["success"] += 1
+        return True
+    except requests.exceptions.RequestException as retry_error:
+        logging.error(
+            "Forward retry failed; falling back to regular send | target=%s | %s | %s",
+            job.target,
+            job.label,
+            retry_error,
+        )
+        logging.debug("Forward retry failure details for %s | %s", job.target, job.label, exc_info=True)
+
+    return _send_job(config, results, job, device_id)
 
 
 def _send_job(

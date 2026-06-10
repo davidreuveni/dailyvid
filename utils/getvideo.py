@@ -7,6 +7,7 @@ import logging
 import subprocess
 from pathlib import Path
 from utils.env import load_dailyvid_env
+from utils.logging_config import setup_dailyvid_logging
 
 load_dailyvid_env()
 
@@ -54,7 +55,7 @@ def list_videos(video_dir: str) -> list[Path]:
     if not root.is_dir():
         raise FileNotFoundError(f"VIDEO_DIR does not exist or is not a directory: {video_dir}")
 
-    videos = [p for p in root.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS]
+    videos = [p for p in root.rglob("*") if p.is_file() and p.suffix.lower() in VIDEO_EXTENSIONS]
     if not videos:
         raise FileNotFoundError(f"No video files found in: {video_dir}")
 
@@ -246,4 +247,5 @@ def get_video(test_mode: bool, ffmpeg_test_mode: bool) -> Path:
     return choose_random_video(videos, STATE_FILE, LAST_VIDEOS_COUNT, max_allowed_duration, test_mode, ffmpeg_test_mode)
 
 if __name__ == "__main__":
+    setup_dailyvid_logging()
     get_video(True, False)

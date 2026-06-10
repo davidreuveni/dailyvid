@@ -25,6 +25,7 @@ dailyvid/
 └── utils/
     ├── env.py              # Loads .env
     ├── getvideo.py         # Video selection, history, overrides
+    ├── logging_config.py   # Internal file logging setup
     ├── title.py            # Caption title extraction
     ├── video_split.py      # ffmpeg/smartcut splitting
     ├── whatsapp.py         # WhatsApp API delivery
@@ -118,7 +119,7 @@ Ad/caption preview mode:
 python3 send.py adtest
 ```
 
-`adtest` prints captions instead of sending videos.
+`adtest` prints captions instead of sending videos. In test modes, DailyVid writes log output to stdout instead of the log files.
 
 ## Configuration
 
@@ -250,13 +251,13 @@ MOTZEI_TARGET_SCRIPT=/path/to/dailyvid/send.py
 MOTZEI_STATE_FILE=${DATA_DIR}/.last_run_motzei.json
 ```
 
-`motzei.py` fetches today’s havdalah time from Hebcal, waits until one hour after tzeit, then runs:
+`motzei.py` fetches today’s havdalah time from Hebcal, waits until one hour after tzeit, then schedules or runs:
 
 ```bash
 python3 send.py shabbat
 ```
 
-It records the date in `MOTZEI_STATE_FILE` so it only runs once per day.
+When it schedules through `at`, stdout and stderr from that command are appended to `LOG_FILE`. It records the date in `MOTZEI_STATE_FILE` so it only schedules or runs once per day.
 
 ## Scheduling Examples
 
@@ -290,17 +291,14 @@ Adjust paths, timing, and timezone for your machine.
 
 ## Logging
 
-Set:
+DailyVid configures file logging internally from `.env`:
 
 ```env
-LOG_LEVEL=INFO
+LOG_FILE=${DATA_DIR}/daily-video.log
+FULL_LOG_FILE=${DATA_DIR}/daily-video-full.log
 ```
 
-Useful levels:
-
-- `ERROR`: quiet production mode.
-- `INFO`: selected video, split summary, send summary.
-- `DEBUG`: command output, request details, skipped video reasons.
+`FULL_LOG_FILE` receives all DailyVid log records, including debug details. `LOG_FILE` receives only `INFO` records, such as selected video, split summary, send summary, and completion time.
 
 ## Troubleshooting
 
@@ -338,7 +336,7 @@ Check:
 - API URL, username, and password.
 - Recipient IDs.
 - Whether the WhatsApp device is connected and logged in.
-- API response body in logs with `LOG_LEVEL=DEBUG`.
+- API response body in `FULL_LOG_FILE`.
 
 ## Notes
 

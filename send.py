@@ -11,6 +11,7 @@ import time
 
 from utils.env import load_dailyvid_env
 from utils.getvideo import get_video
+from utils.logging_config import DEFAULT_FULL_LOG_FILE, DEFAULT_LOG_FILE, setup_dailyvid_logging
 from utils.title import extract_video_title
 from utils.video_split import split_video_if_needed
 from utils.whatsapp import send_all
@@ -30,6 +31,8 @@ class DailyVideoConfig:
     post_to_status: bool
     use_forward: bool
     video_dir: str
+    log_file: str
+    full_log_file: str
     caption: str
     temp_dir: str
     max_segment_seconds: int
@@ -84,6 +87,8 @@ def load_config(argv: list[str]) -> DailyVideoConfig:
         post_to_status=post_to_status,
         use_forward=use_forward,
         video_dir=os.getenv("VIDEO_DIR", ""),
+        log_file=os.getenv("LOG_FILE", DEFAULT_LOG_FILE),
+        full_log_file=os.getenv("FULL_LOG_FILE", DEFAULT_FULL_LOG_FILE),
         caption=caption,
         temp_dir=make_temp_dir(),
         max_segment_seconds=int(os.getenv("MAX_SEGMENT_SECONDS", "90")),
@@ -103,13 +108,11 @@ def make_temp_dir() -> str:
     return tempfile.mkdtemp(prefix="dailyvid-")
 
 
-def setup_logging() -> None:
-    log_level_name = os.getenv("LOG_LEVEL", "ERROR").strip().upper()
-    log_level = getattr(logging, log_level_name, logging.ERROR)
-    logging.basicConfig(
-        level=log_level,
-        format="%(asctime)s %(levelname)s %(message)s",
-        force=True,
+def setup_logging(config: DailyVideoConfig) -> None:
+    setup_dailyvid_logging(
+        log_file=config.log_file,
+        full_log_file=config.full_log_file,
+        to_stdout=config.test,
     )
 
 
@@ -158,9 +161,9 @@ def unique_targets(targets: list[str]) -> list[str]:
 def main() -> None:
 
     config = load_config(sys.argv[1:])
+    logging.info(" ")
 
-    setup_logging()
-    print(" ")
+    setup_logging(config)
     start_time = time.time()
 
     try:

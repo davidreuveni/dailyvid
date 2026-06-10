@@ -2,9 +2,9 @@ import os
 import logging
 import requests
 from utils.env import load_dailyvid_env
+from utils.logging_config import setup_dailyvid_logging
 
 load_dailyvid_env()
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 CHECK_ZMAN_MELACHA = os.getenv("CHECK_ZMAN_MELACHA", "true").strip().lower() not in ("0", "false", "no", "off")
 
@@ -33,6 +33,7 @@ def check_zman_melacha():
             raise SystemExit("Blocked: issur melacha is currently in effect")
 
 if __name__ == "__main__":
+    setup_dailyvid_logging()
     if check_zman_melacha():
         print ("zman")
     else:
