@@ -1,347 +1,156 @@
-# DailyVid
+# DailyPic
 
-DailyVid picks one video from a folder, prepares a WhatsApp caption, splits the video when needed, and sends it through a WhatsApp HTTP API. It is built for a daily scheduled video workflow, with test recipients, override videos, recent-video history, and a Motzei Shabbat runner.
-
-## What It Does
-
-- Selects a random video from `VIDEO_DIR`.
-- Avoids recently sent videos using `STATE_FILE`.
-- Supports one-off or date-based override videos.
-- Extracts a readable title from the video filename.
-- Splits videos that exceed `MAX_SEGMENT_SECONDS`.
-- Sends split parts to normal recipients.
-- Sends the original full video to configured uncut recipients.
-- Can post to WhatsApp Status.
-- Blocks sending during issur melacha unless disabled.
-- Includes a Motzei Shabbat helper that runs one hour after tzeit.
-
-## Project Layout
-
-```text
-dailyvid/
-├── send.py                 # Main daily sender
-├── motzei.py               # Motzei Shabbat scheduler helper
-├── .env.example            # Safe example configuration
-└── utils/
-    ├── env.py              # Loads .env
-    ├── getvideo.py         # Video selection, history, overrides
-    ├── logging_config.py   # Internal file logging setup
-    ├── title.py            # Caption title extraction
-    ├── video_split.py      # ffmpeg/smartcut splitting
-    ├── whatsapp.py         # WhatsApp API delivery
-    └── zman.py             # Melacha safety check
-```
+DailyPic chooses one picture from a folder, builds a caption, and sends it through the WhatsApp HTTP API. It supports recent-picture history, scheduled overrides, test recipients, status posts, forwarding, Friday/Motzei Shabbat captions, and the existing zman melacha safety check.
 
 ## Requirements
 
-System tools:
+- Python 3.10+
+- A reachable WhatsApp API
+- JPEG or PNG pictures
 
-```bash
-ffmpeg
-ffprobe
-```
-
-Optional:
-
-```bash
-smc
-```
-
-`smc` is used only when `ALLOW_FAST_CUT=true`. If smartcut fails, DailyVid falls back to ffmpeg re-encoding.
-
-Python packages:
-
-```bash
-python-dotenv
-requests
-```
-
-Install them however this project is managed on your machine, for example:
-
-```bash
-python3 -m pip install python-dotenv requests
-```
+No external media-conversion tool is required.
 
 ## Setup
 
-From the `bots/dailyvid` directory:
-
 ```bash
-python3 -m pip install -r requirements.txt
+cd /path/to/dailyvid/dailypic
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Then edit `.env`:
+Set `PICTURE_DIR`, `DATA_DIR`, and DailyPic recipient settings before running. WhatsApp credentials and forwarding defaults come from DailyVid's `../.env`.
 
-```bash
-WHATSAPP_API_URL=https://your-whatsapp-api
-WHATSAPP_API_USERNAME=...
-WHATSAPP_API_PWD=...
-VIDEO_DIR=/path/to/videos
-DATA_DIR=/path/to/dailyvid/data
-```
+## Reused from DailyVid
 
-The app loads `bots/dailyvid/.env` by default. To use a different env file:
+DailyPic stays nested under DailyVid and reuses DailyVid's requirements, Motzei scheduler, zman check, WhatsApp device discovery, and message forwarding. DailyVid files are not moved or changed for this integration.
 
-```bash
-DAILYVID_ENV_FILE=/path/to/other.env python3 send.py test
-```
-
-## Running
-
-Send normally:
-
-```bash
-python3 send.py
-```
-
-Send to test recipients only:
-
-```bash
-python3 send.py test
-```
-
-Force selection of a video that needs splitting:
-
-```bash
-python3 send.py ffmpegtest
-```
-
-Motzei Shabbat caption mode:
-
-```bash
-python3 send.py shabbat
-```
-
-Ad/caption preview mode:
-
-```bash
-python3 send.py adtest
-```
-
-`adtest` prints captions instead of sending videos. In test modes, DailyVid writes log output to stdout instead of the log files.
+Picture selection, image upload, caption/target settings, history, overrides, logs, and scheduler state remain local to DailyPic.
 
 ## Configuration
 
-### WhatsApp API
-
-```env
-WHATSAPP_API_URL=
-WHATSAPP_API_USERNAME=
-WHATSAPP_API_PWD=
-```
-
-DailyVid sends videos with `POST /send/video`. It also tries to find a connected device from `/devices` or `/app/devices`, then includes that device ID when available.
-
-### Recipients
-
-```env
-WHATSAPP_RECIPIENTS=
-WHATSAPP_RECIPIENTS_TEST=
-UNCUT_RECIPIENTS=
-FULL_VIDEO_RECIPIENTS=
-POST_TO_STATUS=false
-WHATSAPP_USE_FORWARD=false
-```
-
-Recipient values are comma-separated WhatsApp IDs.
-
-- `WHATSAPP_RECIPIENTS`: normal production targets.
-- `WHATSAPP_RECIPIENTS_TEST`: targets used by `test` and `ffmpegtest`.
-- `UNCUT_RECIPIENTS`: receive the original full video when normal recipients receive split parts.
-- `FULL_VIDEO_RECIPIENTS`: receive the full video and are excluded from split-part delivery.
-- `POST_TO_STATUS=true`: adds `status@broadcast` to the normal targets.
-- `WHATSAPP_USE_FORWARD=true`: for each identical file+caption delivery group, send to the first chat and forward that message to the remaining chats. `status@broadcast` is still sent directly.
-
-When a video does not need splitting, `FULL_VIDEO_RECIPIENTS` are included with normal targets and `UNCUT_RECIPIENTS` are not used.
-
-### Captions
-
-```env
-CAPTION=Daily caption\nSecond line
-CAPTION_MO=Motzei Shabbat caption\nSecond line
-```
-
-Use `\n` in `.env`; `send.py` converts it into real newlines.
-
-The final caption starts with the extracted video title. When a video is split, each part gets a counter:
-
-```text
-Video Title (1/3)
-Daily caption
-```
-
-### Video Selection
-
-```env
-VIDEO_DIR=/path/to/video/files
-STATE_FILE=${DATA_DIR}/.video_history.txt
-LAST_VIDEOS_COUNT=50
-MAX_SEGMENT_SECONDS=90
-MAX_SEGMENTS=4
-```
-
-Supported video extensions:
-
-```text
-.mp4, .mkv, .webm, .mov, .avi, .m4v
-```
-
-DailyVid skips videos longer than:
-
-```text
-MAX_SEGMENT_SECONDS * MAX_SEGMENTS
-```
-
-It prefers videos not listed in the recent history file. In normal mode, the chosen video is written to `STATE_FILE`. In test modes, history is not updated.
-
-### Override Videos
-
-```env
-OVERRIDE_VIDEO_FILE=${DATA_DIR}/override_video.txt
-```
-
-The legacy `OVERIDE_VIDEO_FILE` name is still accepted for existing installations.
-
-The override file can contain either an absolute video path:
-
-```text
-/path/to/special-video.mp4
-```
-
-Or a dated override:
-
-```text
-2026-05-12: /path/to/special-video.mp4
-12/05/2026: /path/to/another-video.mp4
-```
-
-Only the first matching override is used. In normal mode, DailyVid removes the consumed override line after sending. In test mode, it leaves the file untouched.
-
-### Splitting
-
-```env
-TEMP_DIR=/tmp/dailyvid
-MAX_SEGMENT_SECONDS=90
-ALLOW_FAST_CUT=false
-```
-
-Videos at or below `MAX_SEGMENT_SECONDS` are sent as one file.
-
-Longer videos are split into equal-duration parts. The splitter verifies every output part is within the max duration, allowing a small tolerance.
-
-By default, DailyVid re-encodes parts with ffmpeg/VAAPI HEVC. With `ALLOW_FAST_CUT=true`, it tries smartcut first and falls back to re-encode if smartcut fails.
-
-`TEMP_DIR` is only the parent directory. Each run creates and later removes its own temporary subdirectory.
-
-### Zman Safety
-
-```env
-CHECK_ZMAN_MELACHA=true
-```
-
-When enabled, DailyVid checks Hebcal before sending and exits if issur melacha is currently in effect.
-
-Set to `false` only when you intentionally want to skip that safety check.
-
-### Motzei Shabbat Runner
-
-```env
-MOTZEI_TARGET_SCRIPT=/path/to/dailyvid/send.py
-MOTZEI_STATE_FILE=${DATA_DIR}/.last_run_motzei.json
-```
-
-`motzei.py` fetches today’s havdalah time from Hebcal, waits until one hour after tzeit, then schedules or runs:
+DailyPic loads its local `.env` first, then uses DailyVid's `../.env` for missing shared values. To use another file:
 
 ```bash
-python3 send.py shabbat
+DAILYPIC_ENV_FILE=/path/to/other.env python3 send.py test
 ```
 
-When it schedules through `at`, stdout and stderr from that command are appended to `LOG_FILE`. It records the date in `MOTZEI_STATE_FILE` so it only schedules or runs once per day.
+The main picture settings are:
 
-## Scheduling Examples
+```env
+PICTURE_DIR=/path/to/pictures
+DATA_DIR=/path/to/dailyvid/dailypic/data
+STATE_FILE=${DATA_DIR}/.picture_history.txt
+OVERRIDE_PICTURE_FILE=${DATA_DIR}/override_picture.txt
+LAST_PICTURES_COUNT=50
+```
 
-Create the log directory before adding cron entries:
+Pictures are found recursively. DailyPic first chooses a picture outside the recent-history window, then falls back to a recent picture if every available picture has already been used. Test modes do not change history or consume overrides.
+
+### Captions and targets
+
+`SETTINGS_FILE` defaults to `${DATA_DIR}/settings.json`:
+
+```json
+{
+  "caption": {
+    "prefix": {
+      "regular": "Daily prefix ",
+      "motzei": "Motzei Shabbat prefix ",
+      "shishi": "Friday prefix "
+    },
+    "caption": "Daily caption\nSecond line"
+  },
+  "targets": {
+    "regular": {
+      "whatsapp_recipients": ["120363000000000000@g.us"],
+      "status": false
+    },
+    "test": {
+      "whatsapp_recipients": ["15551234567@s.whatsapp.net"],
+      "status": false
+    },
+    "shishi": {
+      "whatsapp_recipients": ["120363000000000000@g.us"],
+      "status": true
+    }
+  }
+}
+```
+
+DailyPic sends the selected prefix followed by the base caption from settings. `WHATSAPP_USE_FORWARD=true` sends once and forwards to other non-status recipients; status is always sent directly.
+
+### Override pictures
+
+`OVERRIDE_PICTURE_FILE` accepts an absolute picture path:
+
+```text
+/path/to/special-picture.jpg
+```
+
+Or a date and path:
+
+```text
+2026-06-28: /path/to/special-picture.jpg
+28/06/2026: /path/to/another-picture.png
+```
+
+An override path can also be a directory:
+
+```text
+2026-06-28: /path/to/special-pictures
+```
+
+Directory overrides are searched recursively. Starting on the specified date, each normal run uses a random
+picture from the directory that is not already in picture history. After all supported pictures in the directory
+have been added to history, DailyPic removes the directory entry from the override file. An undated absolute
+directory starts immediately.
+
+For individual pictures, dated overrides still match only the specified date and normal runs consume the entry
+after one use. Test runs do not change history or consume any override entry.
+
+## Commands
 
 ```bash
-mkdir -p /path/to/dailyvid/log
+python3 send.py             # regular targets and caption
+python3 send.py test        # test targets; history is unchanged
+python3 send.py adtest      # print the composed caption without sending
+python3 send.py shishi      # Friday caption and targets
+python3 send.py motzei      # Motzei Shabbat caption
+python3 motzei.py           # schedule/run the Motzei Shabbat send
 ```
 
-Edit your crontab:
+The legacy `motsai`, `shabbat`, and `shabat` aliases still select the Motzei caption. Test-like arguments always use `targets.test`.
 
-```bash
-crontab -e
-```
+## WhatsApp API
 
-Add:
+Pictures are uploaded with `POST /send/image`, multipart field `image`, and `compress=true`. DailyPic uses the fixed device ID `jelly`, shared with DailyVid, without API device discovery.
 
-```cron
-DAILYVID_DIR=/path/to/dailyvid
-
-0 7 * * 0-5 cd "$DAILYVID_DIR" && /usr/bin/env python3 send.py >> "$DAILYVID_DIR/log/daily-video.log" 2>&1
-*/15 18-22 * * 6 cd "$DAILYVID_DIR" && /usr/bin/env python3 motzei.py >> "$DAILYVID_DIR/log/daily-video.log" 2>&1
-```
-
-This schedule does two things:
-
-- Runs the regular daily send at `07:00`, Sunday through Friday.
-- Checks every 15 minutes on Saturday from `18:00` through `22:59`; `motzei.py` only runs the sender once, one hour after tzeit.
-
-Adjust paths, timing, and timezone for your machine.
+Status posts include `allow_reshare=true` so viewers can reshare them. This requires
+a GOWA build that supports `allow_reshare` on `/send/message`, `/send/image`, and
+`/send/video` and maps it to WhatsMeow `ContextInfo.FeatureEligibilities.CanBeReshared`.
+The field is sent only for `status@broadcast`; existing statuses are not updated.
 
 ## Logging
 
-DailyVid configures file logging internally from `.env`:
-
 ```env
-LOG_FILE=${DATA_DIR}/daily-video.log
-FULL_LOG_FILE=${DATA_DIR}/daily-video-full.log
+LOG_FILE=${DATA_DIR}/daily-picture.log
+FULL_LOG_FILE=${DATA_DIR}/daily-picture-full.log
 ```
 
-`FULL_LOG_FILE` receives all DailyVid log records, including debug details. `LOG_FILE` receives only `INFO` records, such as selected video, split summary, send summary, and completion time.
+The main log receives `INFO` records. The full log also receives debug details.
 
-## Troubleshooting
+Run the tests from this bot's directory:
 
-### `WHATSAPP_API_URL is not set`
-
-Your `.env` was not loaded or the value is empty. Make sure you are running from `bots/dailyvid`, or set `DAILYVID_ENV_FILE`.
-
-### `VIDEO_DIR does not exist`
-
-Check `VIDEO_DIR` and make sure the process user can read it.
-
-### `No valid video found`
-
-Possible causes:
-
-- The folder has no supported video files.
-- Every video is longer than `MAX_SEGMENT_SECONDS * MAX_SEGMENTS`.
-- `ffprobe` cannot read the files.
-
-### Split fails with VAAPI errors
-
-The ffmpeg re-encode path uses:
-
-```text
-/dev/dri/renderD128
-hevc_vaapi
+```sh
+cd /home/jelly/bots/dailyvid/dailypic
+python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
-Make sure the machine has VAAPI support and the process user has permission to access the render device.
+## Git branch and shared code
 
-### Sends fail for every target
-
-Check:
-
-- API URL, username, and password.
-- Recipient IDs.
-- Whether the WhatsApp device is connected and logged in.
-- API response body in `FULL_LOG_FILE`.
-
-## Notes
-
-- `.env` contains secrets and private recipient IDs. Keep it out of git.
-- `.env.example` should stay sanitized.
-- State files and override files belong under `DATA_DIR`.
-- Test modes are intentionally non-destructive for video history and override consumption.
-- This project was developed with assistance from a large language model.
+DailyPic is maintained on the `dailypic` branch of the DailyVid repository.
+Keep this checkout nested at `dailyvid/dailypic`, with the parent DailyVid
+checkout on `master`: `utils/dailyvid.py` loads shared delivery and timing
+modules from that parent directory.

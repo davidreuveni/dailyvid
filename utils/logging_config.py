@@ -3,11 +3,11 @@ import os
 import sys
 from pathlib import Path
 
-from utils.env import load_dailyvid_env
+from utils.env import load_dailypic_env
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LOG_FILE = str(PROJECT_ROOT / "log" / "daily-video.log")
-DEFAULT_FULL_LOG_FILE = str(PROJECT_ROOT / "log" / "daily-video-full.log")
+DEFAULT_LOG_FILE = str(PROJECT_ROOT / "log" / "daily-picture.log")
+DEFAULT_FULL_LOG_FILE = str(PROJECT_ROOT / "log" / "daily-picture-full.log")
 LOG_FORMAT = "%(asctime)s %(levelname)s %(message)s"
 
 
@@ -20,13 +20,13 @@ class ExactLevelFilter(logging.Filter):
         return record.levelno == self.level
 
 
-def setup_dailyvid_logging(
+def setup_dailypic_logging(
     *,
     log_file: str | None = None,
     full_log_file: str | None = None,
     to_stdout: bool = False,
 ) -> None:
-    load_dailyvid_env()
+    load_dailypic_env()
 
     root = logging.getLogger()
     for handler in list(root.handlers):
@@ -58,3 +58,7 @@ def setup_dailyvid_logging(
     info_handler.addFilter(ExactLevelFilter(logging.INFO))
     info_handler.setFormatter(logging.Formatter(LOG_FORMAT))
     root.addHandler(info_handler)
+
+
+# DailyVid modules reused by DailyPic import this established name.
+setup_dailyvid_logging = setup_dailypic_logging
