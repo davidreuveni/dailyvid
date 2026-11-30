@@ -95,6 +95,46 @@ Send normally:
 python3 send.py
 ```
 
+Download a video link and send it to one phone number or WhatsApp group:
+
+```bash
+python3 send_link.py "https://www.youtube.com/watch?v=dQw4w9WgXcQ" "+15551234567"
+python3 send_link.py "https://www.youtube.com/watch?v=dQw4w9WgXcQ" "120363000000000000@g.us"
+```
+
+Phone numbers must include the country code. Group targets must be full WhatsApp
+group IDs ending in `@g.us`. This command uses the regular caption from
+`settings.json`, downloads one video (not a playlist), splits it according to
+`MAX_SEGMENT_SECONDS`, and sends every part only to the supplied target.
+Each output part is encoded directly from the download once, combining cutting
+and preparation: VAAPI H.264 video and stereo AAC audio. Short videos are also
+prepared once. This uses `VIDEO_QP`, `AUDIO_BITRATE`, and `VAAPI_DEVICE`, matching
+`compress_with_audio_fix.sh`. For this command, `ALLOW_FAST_CUT` is bypassed so
+downloaded media always receives the compatibility conversion.
+
+Control compression relative to the downloaded source using `-c` or `--compression`:
+
+```sh
+python3 send_link.py "URL" "GROUP@g.us" -c 1
+python3 send_link.py "URL" "GROUP@g.us" --compression 10
+```
+
+Levels 1–10 increasingly reduce the target video bitrate; 1 favors detail and
+10 favors small files. Resolution and frame rate remain unchanged. The target
+uses the source video bitrate, multiplied by a codec allowance (1.5 for AV1/HEVC,
+1.3 for VP9, otherwise 1), then by the selected level's factor:
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Factor | 1.50 | 1.25 | 1.00 | 0.85 | 0.70 | 0.55 | 0.40 | 0.30 | 0.20 | 0.12 |
+
+A 64 kbps video minimum applies. Missing source bitrate metadata is estimated
+from file size and duration, subtracting an audio allowance. These are heuristic
+bitrate budgets, not visual-quality percentages or guaranteed output sizes.
+Level 1 is lossy and can produce a larger file. Audio still uses `AUDIO_BITRATE`
+(default 192k). Each part is encoded once, including videos needing no cut.
+Omitting the option preserves the existing `VIDEO_QP` behavior (default 23).
+
 Send to test recipients only:
 
 ```bash
@@ -110,7 +150,7 @@ python3 send.py ffmpegtest
 Motzei Shabbat caption mode:
 
 ```bash
-python3 send.py shabbat
+python3 send.py motzei
 ```
 
 Ad/caption preview mode:
@@ -131,38 +171,65 @@ WHATSAPP_API_USERNAME=
 WHATSAPP_API_PWD=
 ```
 
-DailyVid sends videos with `POST /send/video`. It also tries to find a connected device from `/devices` or `/app/devices`, then includes that device ID when available.
+DailyVid sends videos with `POST /send/video`. It uses the fixed device ID `jelly` for videos, links, and forwarding, with no API device discovery.
 
-### Recipients
+Status posts include `allow_reshare=true` so viewers can reshare them. This requires
+a GOWA build that supports `allow_reshare` on `/send/message`, `/send/image`, and
+`/send/video` and maps it to WhatsMeow `ContextInfo.FeatureEligibilities.CanBeReshared`.
+The field is sent only for `status@broadcast`; existing statuses are not updated.
 
-```env
-WHATSAPP_RECIPIENTS=
-WHATSAPP_RECIPIENTS_TEST=
-UNCUT_RECIPIENTS=
-FULL_VIDEO_RECIPIENTS=
-POST_TO_STATUS=false
-WHATSAPP_USE_FORWARD=false
+### Settings
+
+`send.py` reads captions and target lists from `SETTINGS_FILE`, or `${DATA_DIR}/settings.json` when `SETTINGS_FILE` is not set:
+
+```json
+{
+  "caption": {
+    "prefix": {
+      "regular": "Daily prefix ",
+      "motzei": "Motzei Shabbat prefix ",
+      "shishi": "Friday prefix "
+    },
+    "caption": "Daily caption\nSecond line"
+  },
+  "targets": {
+    "regular": {
+      "whatsapp_recipients": ["120363000000000000@g.us"],
+      "uncut_recipients": [],
+      "link_recipients": [],
+      "full_video_recipients": [],
+      "status": false
+    },
+    "test": {
+      "whatsapp_recipients": ["15551234567@s.whatsapp.net"],
+      "uncut_recipients": [],
+      "link_recipients": [],
+      "full_video_recipients": [],
+      "status": false
+    },
+    "shishi": {
+      "whatsapp_recipients": ["120363000000000000@g.us"],
+      "uncut_recipients": [],
+      "link_recipients": [],
+      "full_video_recipients": [],
+      "status": true
+    }
+  }
+}
 ```
 
-Recipient values are comma-separated WhatsApp IDs.
+Use `motzei` for the Motzei Shabbat prefix and `shishi` for the Friday prefix; otherwise DailyVid uses `regular`. The old `motsai` argument is still accepted as an alias.
+When `test`, `adtest`, or `ffmpegtest` is combined with another mode, recipients always come from `targets.test`.
 
-- `WHATSAPP_RECIPIENTS`: normal production targets.
-- `WHATSAPP_RECIPIENTS_TEST`: targets used by `test` and `ffmpegtest`.
-- `UNCUT_RECIPIENTS`: receive the original full video when normal recipients receive split parts.
-- `FULL_VIDEO_RECIPIENTS`: receive the full video and are excluded from split-part delivery.
-- `POST_TO_STATUS=true`: adds `status@broadcast` to the normal targets.
-- `WHATSAPP_USE_FORWARD=true`: for each identical file+caption delivery group, send to the first chat and forward that message to the remaining chats. `status@broadcast` is still sent directly.
+- `whatsapp_recipients`: normal targets for that mode.
+- `uncut_recipients`: receive the original full video when normal recipients receive split parts.
+- `link_recipients`: receive the source YouTube URL as a separate regular text message.
+- `full_video_recipients`: receive the full video and are excluded from split-part delivery.
+- `status: true`: adds `status@broadcast` to the normal targets for that mode.
+- `WHATSAPP_USE_FORWARD=true`: for each identical file+caption delivery group, send to the first chat and forward that message to the remaining chats through GoWA's `POST /message/{message_id}/forward` endpoint. This requires a GoWA release that includes the forward-by-message-ID API. `status@broadcast` is still sent directly.
 
-When a video does not need splitting, `FULL_VIDEO_RECIPIENTS` are included with normal targets and `UNCUT_RECIPIENTS` are not used.
-
-### Captions
-
-```env
-CAPTION=Daily caption\nSecond line
-CAPTION_MO=Motzei Shabbat caption\nSecond line
-```
-
-Use `\n` in `.env`; `send.py` converts it into real newlines.
+When a video does not need splitting, `full_video_recipients` are included with normal targets and `uncut_recipients` are not used.
+Link recipients are independent of video recipients and may be used on their own. Source filenames must end in an 11-character YouTube ID in brackets, for example `Daily video [dQw4w9WgXcQ].mp4`.
 
 The final caption starts with the extracted video title. When a video is split, each part gets a counter:
 
@@ -203,6 +270,8 @@ OVERRIDE_VIDEO_FILE=${DATA_DIR}/override_video.txt
 
 The legacy `OVERIDE_VIDEO_FILE` name is still accepted for existing installations.
 
+Blank lines and lines starting with `#` (including after leading whitespace) are ignored.
+
 The override file can contain either an absolute video path:
 
 ```text
@@ -215,6 +284,21 @@ Or a dated override:
 2026-05-12: /path/to/special-video.mp4
 12/05/2026: /path/to/another-video.mp4
 ```
+
+Append ` : "prefix"` to either format to replace only the configured caption
+prefix for that video. The video title and regular caption body are preserved:
+
+```text
+2026-09-20: /JELpool/Backup/האדמור/videos/סלחתי כדברך [qltFQYxHodY].mp4 : "🔥גמר חתימה טובה!🔥"
+```
+
+Use spaces around the caption separator and double quotes around the caption.
+Captions use JSON string escaping: `\n` adds a line break and `\"` adds a quote.
+An empty prefix (`""`) removes the prefix while keeping the regular caption body.
+The prefix is joined directly to the body, just like the configured prefix; include
+`\n` at the end if you need an extra line break. Split parts retain their part
+counters and use the same override prefix; link messages keep their configured
+link caption. Lines without an override prefix use the normal settings.
 
 Only the first matching override is used. In normal mode, DailyVid removes the consumed override line after sending. In test mode, it leaves the file untouched.
 
@@ -254,7 +338,7 @@ MOTZEI_STATE_FILE=${DATA_DIR}/.last_run_motzei.json
 `motzei.py` fetches today’s havdalah time from Hebcal, waits until one hour after tzeit, then schedules or runs:
 
 ```bash
-python3 send.py shabbat
+python3 send.py motzei
 ```
 
 When it schedules through `at`, stdout and stderr from that command are appended to `LOG_FILE`. It records the date in `MOTZEI_STATE_FILE` so it only schedules or runs once per day.
@@ -345,3 +429,30 @@ Check:
 - State files and override files belong under `DATA_DIR`.
 - Test modes are intentionally non-destructive for video history and override consumption.
 - This project was developed with assistance from a large language model.
+
+The Hebcal melacha check retries connection, HTTP, JSON, or invalid-status errors
+after waits of 10 minutes, then 30 minutes, then 1 hour (four attempts total).
+After the final failure the run exits without sending. A valid prohibited status
+blocks immediately. The process stays running during retry waits.
+
+Run the tests from this bot's directory:
+
+```sh
+cd /home/jelly/bots/dailyvid
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+The daily sender supports the same `-c` / `--compression` levels, mixed freely
+with existing mode words:
+
+```sh
+python3 send.py -c 3
+python3 send.py test -c 3
+python3 send.py -c 3 motzei
+python3 send.py test motzei --compression 5
+```
+
+With compression specified, even short videos are encoded once. Without it,
+existing encoding and mode behavior is preserved. Compression applies to the
+produced parts; recipients configured for an uncut original still receive the
+original file when the video is split.

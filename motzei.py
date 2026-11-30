@@ -86,7 +86,7 @@ def schedule_with_at(target_dt: datetime, target_script: Path) -> None:
         f"cd {shlex.quote(str(target_script.parent))} && "
         f"{shlex.quote(sys.executable)} "
         f"{shlex.quote(str(target_script))} "
-        f"shabbat >> {shlex.quote(str(log_file))} 2>&1\n"
+        f"motzei >> {shlex.quote(str(log_file))} 2>&1\n"
     )
 
     subprocess.run(
@@ -122,7 +122,7 @@ def main() -> None:
     if now >= target_dt:
         logging.debug("Target time already passed, running now")
         subprocess.run(
-            [sys.executable, str(target_script), "shabbat"],
+            [sys.executable, str(target_script), "motzei"],
             check=True,
         )
     else:

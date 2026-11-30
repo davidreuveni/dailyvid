@@ -25,6 +25,16 @@ def extract_video_title(video_path: Path) -> str:
     # normalize spaces
     name = re.sub(r"\s+", " ", name).strip()
 
+    # Special case: filename starts with the speaker, then " - " and the real title
+    if re.match(r'^כ["\']?ק\s+האדמו["\']?ר\b', name):
+        parts = name.split(" - ", 1)
+        if len(parts) == 2:
+            name = parts[1].strip()
+
+    # Q&A titles should be kept intact, including speaker and episode details.
+    if name.startswith('שו"ת עם'):
+        return name
+
     # cut off speaker/source suffixes
     cut_markers = [
         r"\s+מאת\s+כ[\"']?ק\b",
@@ -67,6 +77,8 @@ def extract_video_title(video_path: Path) -> str:
             "מושגים בעבודת ה'",
             'שו"ת עם האדמו"ר',
             "טעמי המצוות",
+            "יום העצמאות והיחס למדינת ישראל",
+            "שיעור מלווה מלכה",
         ]
 
         if any(first.startswith(prefix) for prefix in series_prefixes):
@@ -80,7 +92,7 @@ def extract_video_title(video_path: Path) -> str:
                 name = first
 
     # remove trailing punctuation junk
-    name = re.sub(r'[\s\-:;,|\'"“”‘’]+$', "", name).strip()
+    name = re.sub(r'[\s\-:;,|"“”‘’]+$', "", name).strip()
 
     # normalize common Hebrew quote patterns
     name = name.replace('כ"ק', 'כ"ק')
@@ -98,3 +110,26 @@ def extract_video_title(video_path: Path) -> str:
             name = parts[0]
 
     return name
+
+
+def extract_link(video_path: Path) -> str:
+    match = re.search(r"\[([A-Za-z0-9_-]{11})\]$", video_path.stem.strip())
+
+    if match is None:
+        raise ValueError(f"No valid YouTube ID found in: {video_path.name}")
+
+    video_id = match.group(1)
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+if __name__ == "__main__":
+    root = Path("/JELpool/Backup/האדמור/videos")
+
+    for video in root.rglob("*.mp4"):
+        try:
+            print(f"FILE:  {video.name}")
+            print(f"TITLE: {extract_video_title(video)}")
+            print()
+        except Exception as e:
+            print(f"ERROR: {video}")
+            print(f"       {e}")
+            print()

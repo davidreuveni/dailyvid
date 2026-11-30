@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 
+from dataclasses import dataclass
 from datetime import datetime
+import json
+import re
 import os
 import random
 import logging
@@ -20,6 +23,12 @@ LAST_VIDEOS_COUNT = int(os.getenv("LAST_VIDEOS_COUNT", "5"))
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"}
 OVERRIDE_DATE_FORMATS = ("%d/%m/%Y", "%Y-%m-%d")
+
+@dataclass(frozen=True)
+class VideoSelection:
+    path: Path
+    caption_prefix: str | None = None
+
 
 def load_video_history(state_file: str) -> list[str]:
     state_path = Path(state_file)
@@ -81,35 +90,43 @@ def parse_override_date(raw_date: str):
 
     return None
 
-def parse_override_line(raw_line: str, today) -> Path | None:
-    raw_video_path = raw_line.strip()
-    if not raw_video_path:
+def parse_override_line(raw_line: str, today) -> VideoSelection | None:
+    video_path = raw_line.strip()
+    if not video_path or video_path.startswith("#"):
         return None
 
-    if raw_video_path.startswith("/"):
-        return Path(raw_video_path).expanduser()
+    if not video_path.startswith("/"):
+        raw_date, separator, video_path = video_path.partition(":")
+        if not separator:
+            logging.warning("Ignoring override line without a date/path separator: %s", raw_line)
+            return None
 
-    raw_date, separator, video_path = raw_video_path.partition(":")
-    if not separator:
-        logging.warning("Ignoring override line without a date/path separator: %s", raw_video_path)
-        return None
+        scheduled_date = parse_override_date(raw_date.strip())
+        if scheduled_date is None:
+            logging.warning("Ignoring override line with invalid date: %s", raw_line)
+            return None
+        if scheduled_date != today:
+            return None
+        video_path = video_path.strip()
 
-    scheduled_date = parse_override_date(raw_date.strip())
-    if scheduled_date is None:
-        logging.warning("Ignoring override line with invalid date: %s", raw_video_path)
-        return None
+    caption = None
+    # Require whitespace around the caption separator to preserve colons in paths.
+    caption_separator = re.search(r'\s+:\s+(?=")', video_path)
+    if caption_separator:
+        try:
+            caption = json.loads(video_path[caption_separator.end():])
+        except json.JSONDecodeError:
+            logging.warning("Ignoring override line with invalid quoted caption: %s", raw_line)
+            return None
+        video_path = video_path[:caption_separator.start()].strip()
 
-    if scheduled_date != today:
-        return None
-
-    video_path = video_path.strip()
     if not video_path:
-        logging.warning("Ignoring override line without a video path: %s", raw_video_path)
+        logging.warning("Ignoring override line without a video path: %s", raw_line)
         return None
 
-    return Path(video_path).expanduser()
+    return VideoSelection(Path(video_path).expanduser(), caption)
 
-def read_first_override_video(override_file: str) -> tuple[Path, int] | tuple[None, None]:
+def read_first_override_video(override_file: str) -> tuple[VideoSelection, int] | tuple[None, None]:
     if not override_file:
         return None, None
 
@@ -154,10 +171,11 @@ def choose_override_video(
     state_file: str,
     history_count: int,
     test_mode: bool,
-) -> Path | None:
-    video, line_index = read_first_override_video(override_file)
-    if video is None:
+) -> VideoSelection | None:
+    selection, line_index = read_first_override_video(override_file)
+    if selection is None:
         return None
+    video = selection.path
 
     if not video.is_file():
         logging.warning("Ignoring override video because it is not a file: %s", video)
@@ -180,7 +198,7 @@ def choose_override_video(
         add_video_to_history(video, state_file, history_count)
         remove_override_video(override_file, line_index)
 
-    return video
+    return selection
 
 def choose_random_video(
     videos: list[Path],
@@ -234,7 +252,7 @@ def choose_random_video(
 
     raise RuntimeError("No valid video found")
 
-def get_video(test_mode: bool, ffmpeg_test_mode: bool) -> Path:
+def get_video_selection(test_mode: bool, ffmpeg_test_mode: bool) -> VideoSelection:
     if not STATE_FILE:
         raise RuntimeError("STATE_FILE is not set")
 
@@ -244,7 +262,13 @@ def get_video(test_mode: bool, ffmpeg_test_mode: bool) -> Path:
 
     videos = list_videos(VIDEO_DIR)
     max_allowed_duration = MAX_SEGMENT_SECONDS * MAX_SEGMENTS
-    return choose_random_video(videos, STATE_FILE, LAST_VIDEOS_COUNT, max_allowed_duration, test_mode, ffmpeg_test_mode)
+    return VideoSelection(choose_random_video(
+        videos, STATE_FILE, LAST_VIDEOS_COUNT, max_allowed_duration, test_mode, ffmpeg_test_mode
+    ))
+
+
+def get_video(test_mode: bool, ffmpeg_test_mode: bool) -> Path:
+    return get_video_selection(test_mode, ffmpeg_test_mode).path
 
 if __name__ == "__main__":
     setup_dailyvid_logging()

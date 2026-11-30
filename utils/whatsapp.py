@@ -5,6 +5,8 @@ from pathlib import Path
 
 import requests
 
+DEVICE_ID = "jelly"
+
 
 @dataclass(frozen=True)
 class DeliveryJob:
@@ -22,33 +24,44 @@ def send_all(
     uncut_targets: list[str],
     video_title: str,
     base_caption: str,
+    link_url: str,
 ) -> None:
-    if not targets and not uncut_targets:
+    link_targets = list(config.link_recipients)
+    if not targets and not uncut_targets and not link_targets:
         raise SystemExit("No targets configured")
 
     logging.info(
-        "Sending video | recipients=%d | uncut_recipients=%d | parts=%d | use_forward=%s | targets=%s | uncut_targets=%s",
+        "Sending video | recipients=%d | uncut_recipients=%d | link_recipients=%d | parts=%d | use_forward=%s | targets=%s | uncut_targets=%s | link_targets=%s",
         len(targets),
         len(uncut_targets),
+        len(link_targets),
         len(parts),
         config.use_forward,
         ", ".join(targets) or "<none>",
         ", ".join(uncut_targets) or "<none>",
+        ", ".join(link_targets) or "<none>",
     )
 
     started = time.perf_counter()
     results = _new_results(targets, uncut_targets)
+    link_results = _new_results(link_targets, [])
     any_success = False
-    device_id = get_device_id(config)
+    device_id = DEVICE_ID
     jobs = _build_delivery_jobs(config, chosen_video, parts, targets, uncut_targets, video_title, base_caption)
 
-    if config.use_forward:
-        any_success = _send_jobs_with_forward(config, results, jobs, device_id)
-    else:
-        for job in jobs:
-            any_success = _send_job(config, results, job, device_id) or any_success
+    if jobs:
+        if config.use_forward:
+            any_success = _send_jobs_with_forward(config, results, jobs, device_id)
+        else:
+            for job in jobs:
+                any_success = _send_job(config, results, job, device_id) or any_success
+        _log_summary(results, targets, uncut_targets, len(parts), started)
 
-    _log_summary(results, targets, uncut_targets, len(parts), started)
+    for target in link_targets:
+        any_success = _send_link_job(config, link_results, target, link_url, device_id) or any_success
+
+    if link_targets:
+        _log_link_summary(link_results, link_targets)
 
     if not any_success:
         raise SystemExit("All sends failed")
@@ -61,6 +74,8 @@ def send_video(config, target: str, video_path: Path, caption: str | None, devic
         headers["X-Device-Id"] = device_id
 
     data = {"phone": target, "caption": caption}
+    if target == "status@broadcast":
+        data["allow_reshare"] = "true"
     if device_id:
         data["device_id"] = device_id
 
@@ -101,6 +116,36 @@ def send_video(config, target: str, video_path: Path, caption: str | None, devic
     return message_id
 
 
+def send_link(config, target: str, link_url: str, device_id: str | None = None) -> str:
+    url = f"{config.whatsapp_api_url}/send/message"
+    headers = {"accept": "application/json"}
+    if device_id:
+        headers["X-Device-Id"] = device_id
+
+    data = {"phone": target, "message": link_url}
+    if target == "status@broadcast":
+        data["allow_reshare"] = "true"
+    if device_id:
+        data["device_id"] = device_id
+
+    response = requests.post(url, headers=headers, data=data, auth=_auth(config), timeout=120)
+    if not response.ok:
+        logging.error("Link send failed | target=%s | status=%s | body=%s", target, response.status_code, response.text[:500])
+    else:
+        logging.debug("Link send response | target=%s | status=%s | body=%s", target, response.status_code, response.text[:500])
+
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError as e:
+        raise requests.exceptions.RequestException("link send response was not valid JSON") from e
+
+    message_id = _extract_message_id(payload)
+    if not message_id:
+        raise requests.exceptions.RequestException("link send response did not include message_id")
+    return message_id
+
+
 def forward_message(config, target: str, message_id: str, device_id: str | None = None) -> None:
     url = f"{config.whatsapp_api_url}/message/{message_id}/forward"
     headers = {"accept": "application/json"}
@@ -110,7 +155,7 @@ def forward_message(config, target: str, message_id: str, device_id: str | None 
     response = requests.post(
         url,
         headers=headers,
-        json={"chat_id": target, "is_forwarded": False},
+        json={"phone": target},
         auth=_auth(config),
         timeout=120,
     )
@@ -133,31 +178,6 @@ def forward_message(config, target: str, message_id: str, device_id: str | None 
         )
 
     response.raise_for_status()
-
-
-def get_device_id(config) -> str | None:
-    headers = {"accept": "application/json"}
-
-    for endpoint in ("/devices", "/app/devices"):
-        try:
-            logging.debug("Looking up device via %s", endpoint)
-            response = requests.get(
-                f"{config.whatsapp_api_url}{endpoint}",
-                headers=headers,
-                auth=_auth(config),
-                timeout=20,
-            )
-            response.raise_for_status()
-
-            device_id = _extract_device_id(response.json(), prefer_connected=endpoint == "/devices")
-            if device_id:
-                logging.debug("Using device from %s: %s", endpoint, device_id)
-                return device_id
-        except Exception as e:
-            logging.debug("Device lookup via %s failed: %s", endpoint, e)
-
-    logging.debug("No explicit device_id found; sending without X-Device-Id")
-    return None
 
 
 def _build_delivery_jobs(
@@ -297,6 +317,29 @@ def _send_job(
         return False
 
 
+def _send_link_job(
+    config,
+    results: dict[str, dict[str, object]],
+    target: str,
+    link_url: str,
+    device_id: str | None,
+) -> bool:
+    try:
+        logging.debug("Sending link target=%s | link=%s", target, link_url)
+        if config.ad_test_mode:
+            print(link_url)
+        else:
+            send_link(config, target, link_url, device_id)
+        results[target]["success"] += 1
+        return True
+    except requests.exceptions.RequestException as e:
+        results[target]["failed"] += 1
+        results[target]["errors"].append(f"link: {e}")
+        logging.error("Failed sending link to %s | %s", target, e)
+        logging.debug("Link request failure details for %s", target, exc_info=True)
+        return False
+
+
 def _group_forward_jobs(jobs: list[DeliveryJob]) -> list[list[DeliveryJob]]:
     groups: dict[tuple[str, str], list[DeliveryJob]] = {}
     for job in jobs:
@@ -371,27 +414,18 @@ def _log_summary(
             logging.error("Delivery failures for %s | %s", target, " ; ".join(result["errors"]))
 
 
+def _log_link_summary(results: dict[str, dict[str, object]], targets: list[str]) -> None:
+    total_success = sum(result["success"] for result in results.values())
+    total_failed = sum(result["failed"] for result in results.values())
+    logging.info("Link send summary | ok=%d/%d | failed=%d", total_success, len(targets), total_failed)
+
+    for target, result in results.items():
+        if result["errors"]:
+            logging.error("Link delivery failures for %s | %s", target, " ; ".join(result["errors"]))
+
+
 def _auth(config) -> tuple[str, str]:
     return (config.whatsapp_api_username, config.whatsapp_api_pwd)
-
-
-def _extract_device_id(data, prefer_connected: bool) -> str | None:
-    results = data.get("results") or data.get("data") or data if isinstance(data, dict) else data
-    if not isinstance(results, list):
-        return None
-
-    if prefer_connected:
-        for device in results:
-            if isinstance(device, dict) and device.get("is_connected") and device.get("is_logged_in"):
-                return device.get("device_id") or device.get("id")
-
-    for device in results:
-        if isinstance(device, dict):
-            return device.get("device_id") or device.get("id")
-        if isinstance(device, str):
-            return device
-
-    return None
 
 
 def _extract_message_id(data) -> str | None:
